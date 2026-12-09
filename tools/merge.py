@@ -1,31 +1,38 @@
 #!/usr/bin/env python3
 """
-Build a bootable 4 MiB SPI-flash image for the CSR-based headphone from the two
+Build bootable 4 MiB SPI-flash images for the CSR-based headphone from the two
 dumps in this repository.
 
-    耳机 固件坏.bin   ("bad")      - original main board.
-                                     DFU / BlueCore side was updated successfully,
-                                     but the ADSP partition (slot A) was left at
-                                     the OLD build when the upgrade died.
-                                     Carries the ORIGINAL board's binding identity.
-    耳机 未授权.bin   ("donor")    - replacement main board.
-                                     Fully updated, healthy ADSP filesystem v539,
-                                     but carries the DONOR board's identity, so the
-                                     original unit reports "unauthorized".
+    耳机 固件坏.bin   ("bad")    original main board.
+                                 DFU/BlueCore side updated OK, but the ADSP
+                                 partition (slot A) was left at the OLD build
+                                 when the upgrade died.  Carries the ORIGINAL
+                                 board's signed binding identity.
+    耳机 未授权.bin   ("donor")  replacement main board.
+                                 Fully updated and known to boot (ADSP v539),
+                                 but carries the DONOR board's identity, so the
+                                 original unit reports "unauthorized".
 
-Merge policy
+Two variants
 ------------
-    everything except ADSP slot A  <-  bad     (keeps the original binding)
-    ADSP slot A  0x246000..0x314000 <-  donor   (restores the missing firmware)
+v1  = bad base, ADSP slot A taken from donor
+      -> keeps the original board's runtime PS log.
+      -> observed on hardware: plays "welcome back", then resets.
 
-Rationale: the two dumps' DFU payloads are byte-identical apart from a signed
-per-device identity block, so the DFU is NOT damaged and must not be touched -
-it is CRC- and signature-protected and cannot be re-derived.  The ADSP slot, on
-the other hand, holds no identity material at all (verified: no serial, no
-identity blob, no BD_ADDR) and differs only by build, so it can be taken from
-the donor wholesale.
+v2  = donor base, DFU container taken from bad
+      -> the known-booting donor image with ONLY the signed identity block
+         swapped back to the original board's.  Differs from the donor dump in
+         exactly 527 bytes, all of them identity/CRC.
+      -> this is the minimum deviation from a configuration that is proven to
+         run this exact DFU payload + ADSP v539 combination.
 
-Usage:  python3 tools/merge.py [-o OUT]
+The identity block (DFU PersistentStore PSKEY 0x015E-0x0162 + 1024-bit
+signature + CRC32, the description serial and the filesystem signature) is
+CRC- and signature-protected and cannot be re-derived, so it is always moved
+as one indivisible, self-consistent unit: the whole 2 MiB DFU container.
+
+Usage:  python3 tools/merge.py            # build + verify both variants
+        python3 tools/merge.py --variant v2
 """
 
 from __future__ import annotations
@@ -38,123 +45,141 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from csr_flash import (ADSP_SLOT_A, REGIONS, adsp_fs_xor16, csr_crc32, load,  # noqa: E402
-                       parse_adsp_fs, parse_directory, parse_dfu_header, parse_fs,
-                       parse_ps, walk_containers)
+                       parse_adsp_fs, parse_directory, parse_dfu_header,
+                       parse_fs, parse_ps, walk_containers)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BAD = os.path.join(ROOT, "耳机 固件坏.bin")
 DONOR = os.path.join(ROOT, "耳机 未授权.bin")
-DEFAULT_OUT = os.path.join(ROOT, "耳机 合并可用.bin")
 
+DFU_CONTAINER = (0x2000, 0x202000)
 DFU_BASE = 0x2008
-PS_BLOCK = (0x24D0, 0x2678)      # records + 128-byte signature + crc32
-FS_SIG = (0x2680, 0x2700)        # 128-byte signature guarding the DFU filesystem
-DFU_FS = (0x2678, 0x109208)
+PS_BLOCK = (0x24D0, 0x2678)       # clear/keys + 5 records + 128B signature + crc32
+FS_SIG = (0x2680, 0x2700)         # 128-byte signature guarding the DFU filesystem
+DFU_FS_BODY = (0x2704, 0x10B880)  # identical in both dumps
 DFU_CRC = 0x10B880
+PSLOG = (0x202000, 0x246000)
+PSLOG_TAIL = (0x3E2000, 0x3FE000)
+SLOT_B = (0x314000, 0x3E2000)
+
+ORIG_SERIAL = b"606 for 10008788"
+DONOR_SERIAL = b"10167741"
 
 
 # --------------------------------------------------------------------------
-def build(bad: bytes, donor: bytes) -> bytes:
-    out = bytearray(bad)
+def build_v1(bad: bytes, donor: bytes) -> bytes:
+    """original board's flash, with only the ADSP partition replaced."""
     lo, hi = ADSP_SLOT_A
-    out[lo:hi] = donor[lo:hi]
-    return bytes(out)
+    return bad[:lo] + donor[lo:hi] + bad[hi:]
+
+
+def build_v2(bad: bytes, donor: bytes) -> bytes:
+    """known-booting donor flash, with only the signed DFU identity swapped in."""
+    lo, hi = DFU_CONTAINER
+    return donor[:lo] + bad[lo:hi] + donor[hi:]
+
+
+BUILDERS = {"v1": build_v1, "v2": build_v2}
+OUTNAME = {"v1": "耳机 合并可用.bin", "v2": "耳机 合并可用 v2.bin"}
 
 
 # --------------------------------------------------------------------------
-def verify(img: bytes, bad: bytes, donor: bytes) -> bool:
-    ok = True
+class Check:
+    def __init__(self):
+        self.ok = True
+        self.n = 0
 
-    def chk(cond, msg):
-        nonlocal ok
+    def __call__(self, cond, msg):
+        self.n += 1
         print(("  [ OK ] " if cond else "  [FAIL] ") + msg)
-        ok = ok and bool(cond)
+        self.ok = self.ok and bool(cond)
+        return cond
 
-    print("\n== 1. geometry ==")
-    chk(len(img) == 0x400000, f"image is exactly 4 MiB ({len(img)} bytes)")
+
+def verify_common(c: Check, img: bytes, bad: bytes, donor: bytes) -> None:
+    """Checks that must hold for every variant."""
+    print("\n-- geometry --")
+    c(len(img) == 0x400000, f"image is exactly 4 MiB ({len(img)} bytes)")
     segs = parse_directory(img)
-    chk(len(segs) == 35, f"directory holds 35 segments (got {len(segs)})")
-    chk(segs[0].offset == 0x2000 and segs[-1].end == 0x3FE000,
-        f"directory tiles {segs[0].offset:#x}..{segs[-1].end:#x}")
-    chk(img[:0x2000] == bad[:0x2000], "directory identical to source dumps")
+    c(len(segs) == 35, f"directory holds 35 segments (got {len(segs)})")
+    c(segs[0].offset == 0x2000 and segs[-1].end == 0x3FE000,
+      f"directory tiles {segs[0].offset:#x}..{segs[-1].end:#x}")
+    c(img[:0x2000] == bad[:0x2000] == donor[:0x2000], "directory identical to both dumps")
 
-    print("\n== 2. DFU image (BlueCore/Kalimba side - identity bearing) ==")
+    print("\n-- DFU image (BlueCore/Kalimba side, identity bearing) --")
     d = parse_dfu_header(img, DFU_BASE)
-    chk(img[DFU_BASE:DFU_BASE + 8] == b"CSR-dfu2", f"magic CSR-dfu2 at {DFU_BASE:#x}")
-    chk(d.file_length == 0x10987C and d.header_length == 0x4C8,
-        f"file_length={d.file_length:#x} header_length={d.header_length:#x}")
+    c(img[DFU_BASE:DFU_BASE + 8] == b"CSR-dfu2", f"magic CSR-dfu2 at {DFU_BASE:#x}")
+    c(d.file_length == 0x10987C and d.header_length == 0x4C8,
+      f"file_length={d.file_length:#x} header_length={d.header_length:#x}")
     stored = struct.unpack_from("<I", img, DFU_CRC)[0]
-    chk(csr_crc32(img[DFU_BASE:DFU_CRC]) == stored,
-        f"DFU file CRC32 @ {DFU_CRC:#x} = {stored:#010x} verifies")
-    chk(d.description.strip() == "606 for 10008788",
-        f"description {d.description.strip()!r} is the ORIGINAL board's")
-    chk(img[0x2000:0x202000] == bad[0x2000:0x202000],
-        "whole DFU container taken byte-for-byte from the original dump")
-
-    print("\n== 3. signed per-device identity block ==")
-    p0, p1 = PS_BLOCK
-    pstored = struct.unpack_from("<I", img, p1 - 4)[0]
-    chk(csr_crc32(img[p0:p1 - 4]) == pstored,
-        f"identity-block CRC32 @ {p1-4:#x} = {pstored:#010x} verifies")
-    chk(img[p0:p1] == bad[p0:p1], "identity records + signature come from the original dump")
-    ps = parse_ps(img, p0, p1 - p0)
-    chk(ps.ok, f"PersistentStore CRC32 = {ps.crc_stored:#010x} verifies")
-    chk(ps.clear == 0 and len(ps.records) == 5,
-        f"PersistentStore: clear={ps.clear}, {len(ps.records)} PSKEY records")
-    chk([r.key for r in ps.records] == [0x15E, 0x15F, 0x160, 0x161, 0x162],
-        "PSKEYs " + ", ".join(f"{r.key:#05x}({len(r.data)}B)" for r in ps.records))
-    chk(all(r.action == 2 for r in ps.records), "all records action=SET_ALWAYS")
-    chk(len(ps.signature) == 128, "1024-bit store signature present")
-    chk(ps.signature == bad[p1 - 4 - 128:p1 - 4],
-        "1024-bit identity signature comes from the original dump")
-    chk(img[FS_SIG[0]:FS_SIG[1]] == bad[FS_SIG[0]:FS_SIG[1]],
-        "DFU filesystem 128-byte signature comes from the original dump")
-
-    print("\n== 4. DFU internal filesystem (vm.app / decoders / dsp1,4,7) ==")
-    fs = parse_fs(img, DFU_FS[0], DFU_FS[1])
-    chk(fs.checksum == 0, f"filesystem XOR-16 self-checksum = {fs.checksum:#x} (0 = valid)")
-    chk(len(fs.files) == 27, f"27 entries (got {len(fs.files)})")
+    c(csr_crc32(img[DFU_BASE:DFU_CRC]) == stored,
+      f"DFU file CRC32 @ {DFU_CRC:#x} = {stored:#010x} verifies")
+    lo, hi = DFU_CONTAINER
+    c(img[lo:hi] == bad[lo:hi],
+      "whole 2 MiB DFU container taken byte-for-byte from the original dump")
+    c(img[DFU_FS_BODY[0]:DFU_FS_BODY[1]] == donor[DFU_FS_BODY[0]:DFU_FS_BODY[1]],
+      "DFU filesystem body identical in both dumps (same BlueCore build)")
+    fs = parse_fs(img, 0x2678, 0x109208)
+    c(fs.checksum == 0, f"DFU filesystem XOR-16 self-checksum = {fs.checksum:#x} (0 = valid)")
+    c(len(fs.files) == 27, f"DFU filesystem has 27 entries (got {len(fs.files)})")
     names = {f.name.rstrip("/") for f in fs.files}
-    chk({"vm.app", "sbc_decoder.kap", "aac_decoder.kap", "mp3_decoder.kap",
-         "aptx_decoder.kap", "aptxhd_decoder.kap"} <= names,
-        "vm.app and all codec .kap files present")
-    chk(img[0x2704:DFU_CRC] == donor[0x2704:DFU_CRC],
-        "DFU filesystem body identical in both dumps (both sides run the same BlueCore build)")
+    c({"vm.app", "sbc_decoder.kap", "aac_decoder.kap", "mp3_decoder.kap",
+       "aptx_decoder.kap", "aptxhd_decoder.kap", "moon_headset_anc_tuning.pf"} <= names,
+      "vm.app, all codec .kap files and the ANC tuning present")
 
-    print("\n== 5. ADSP slot A (the repaired partition) ==")
+    print("\n-- signed per-device identity block --")
+    p0, p1 = PS_BLOCK
+    ps = parse_ps(img, p0, p1 - p0)
+    c(ps.ok, f"PersistentStore CRC32 = {ps.crc_stored:#010x} verifies")
+    c(ps.clear == 0 and len(ps.records) == 5,
+      f"PersistentStore: clear={ps.clear}, {len(ps.records)} PSKEY records")
+    c([r.key for r in ps.records] == [0x15E, 0x15F, 0x160, 0x161, 0x162],
+      "PSKEYs " + ", ".join(f"{r.key:#05x}({len(r.data)}B)" for r in ps.records))
+    c(all(r.action == 2 for r in ps.records), "all records action=SET_ALWAYS")
+    c(len(ps.signature) == 128, "1024-bit store signature present")
+    c(img[p0:p1] == bad[p0:p1], "identity records + signature come from the original dump")
+    c(img[FS_SIG[0]:FS_SIG[1]] == bad[FS_SIG[0]:FS_SIG[1]],
+      "DFU filesystem 128-byte signature comes from the original dump")
+    c(img.find(ORIG_SERIAL) == 0x2018,
+      f"original serial {ORIG_SERIAL.decode()!r} present exactly at 0x2018")
+
+    print("\n-- ADSP slot A (firmware partition) --")
     lo, hi = ADSP_SLOT_A
     a = parse_adsp_fs(img, lo)
-    chk(img[lo:hi] == donor[lo:hi], "slot A taken byte-for-byte from the donor dump")
-    chk(a.footer_ok, f"footer magic+size_copy valid (size_in_words={a.size_in_words:#x}, end={a.end:#x})")
-    chk(adsp_fs_xor16(img, a) == 0, "slot A XOR-16 self-checksum = 0 (valid)")
+    c(img[lo:hi] == donor[lo:hi], "slot A taken byte-for-byte from the donor dump")
+    c(a.footer_ok,
+      f"footer magic+size_copy valid (size_in_words={a.size_in_words:#x}, end={a.end:#x})")
+    c(adsp_fs_xor16(img, a) == 0, "slot A XOR-16 self-checksum = 0 (valid)")
     paths = {f.name for f in a.files}
-    chk(a.nfiles == 74, f"74 blocks (got {a.nfiles}; the damaged dump had 40)")
-    chk("version.txt" in paths, "version.txt present")
-    vt = [f for f in a.files if f.name == "version.txt"][0]
-    vdata = img[lo + vt.data_word * 2: lo + vt.data_word * 2 + vt.size]
-    chk(vdata == b"539\r\n1", f"ADSP build = {vdata!r}")
-    chk("moon_dsp6_anc.wmfw" in paths, "moon_dsp6_anc.wmfw present (was MISSING -> boot hang)")
-    chk(all(f"moon_dsp{i}_{n}.wmfw" in paths for i, n in
-            ((1, "factorytest"), (3, "soundclear"), (5, "freqresponse"), (6, "anc"))),
-        "all four DSP cores present")
-    chk(sum(1 for f in a.files if f.name.endswith(".prm")) == 32, "32 voice prompts (was 16)")
-    chk(sum(1 for f in a.files if f.name.endswith(".idx")) == 32, "32 prompt headers (was 16)")
-    chk(img[a.end:hi] == b"\xff" * (hi - a.end), f"slack {a.end:#x}..{hi:#x} erased")
+    c(a.nfiles == 74, f"74 blocks (got {a.nfiles}; the damaged dump had 40)")
+    vt = [f for f in a.files if f.name == "version.txt"]
+    c(bool(vt), "version.txt present")
+    if vt:
+        v = img[lo + vt[0].data_word * 2: lo + vt[0].data_word * 2 + vt[0].size]
+        c(v == b"539\r\n1", f"ADSP build = {v!r}")
+    c("moon_dsp6_anc.wmfw" in paths,
+      "moon_dsp6_anc.wmfw present (missing in the damaged dump -> boot hang)")
+    c(all(f"moon_dsp{i}_{n}.wmfw" in paths for i, n in
+          ((1, "factorytest"), (3, "soundclear"), (5, "freqresponse"), (6, "anc"))),
+      "all four DSP cores present")
+    c(sum(1 for f in a.files if f.name.endswith(".prm")) == 32, "32 voice prompts (was 16)")
+    c(sum(1 for f in a.files if f.name.endswith(".idx")) == 32, "32 prompt headers (was 16)")
+    c(img[a.end:hi] == b"\xff" * (hi - a.end), f"slot A slack {a.end:#x}..{hi:#x} erased")
 
-    print("\n== 6. untouched regions ==")
-    chk(img[0x314000:0x3E2000] == b"\xff" * (0x3E2000 - 0x314000), "ADSP slot B empty (as in both dumps)")
-    chk(img[0x3FE000:] == b"\xff" * 0x2000, "final 8 KiB erased")
-    chk(img[0x202000:0x246000] == bad[0x202000:0x246000], "runtime PS log kept from the original dump")
-    chk(img[0x3E2000:0x3FE000] == bad[0x3E2000:0x3FE000], "tail PS log kept from the original dump")
+    print("\n-- untouched regions --")
+    c(img[SLOT_B[0]:SLOT_B[1]] == b"\xff" * (SLOT_B[1] - SLOT_B[0]),
+      "ADSP slot B empty (as in both dumps)")
+    c(img[0x3FE000:] == b"\xff" * 0x2000, "final 8 KiB erased")
 
-    print("\n== 7. no donor identity leaked into the image ==")
-    did = donor[PS_BLOCK[0]:PS_BLOCK[1]]
-    chk(img.find(did[10:42]) < 0, "donor identity record bytes absent everywhere")
-    chk(img.find(b"10167741") < 0, "donor serial '10167741' absent everywhere")
-    chk(img.find(b"606 for 10008788") == 0x2018, "original serial present exactly once, in the DFU header")
-    chk(img.find(donor[0x2680:0x2700]) < 0, "donor DFU-filesystem signature absent")
+    print("\n-- no donor identity leaked --")
+    c(img.find(DONOR_SERIAL) < 0, f"donor serial {DONOR_SERIAL.decode()!r} absent everywhere")
+    c(img.find(donor[PS_BLOCK[0]:PS_BLOCK[1]]) < 0, "donor identity block absent everywhere")
+    c(img.find(donor[FS_SIG[0]:FS_SIG[1]]) < 0, "donor DFU-filesystem signature absent")
+    c(img.find(donor[0x24E0:0x2510]) < 0, "donor PSKEY 0x015E payload absent everywhere")
 
-    print("\n== 8. region provenance ==")
+
+def verify_provenance(c: Check, img: bytes, bad: bytes, donor: bytes, variant: str) -> None:
+    print("\n-- region provenance --")
     for name, s, e in REGIONS:
         src = []
         if img[s:e] == bad[s:e]:
@@ -162,39 +187,76 @@ def verify(img: bytes, bad: bytes, donor: bytes) -> bool:
         if img[s:e] == donor[s:e]:
             src.append("donor")
         note = "identical in both dumps" if len(src) == 2 else f"from {'+'.join(src)}"
-        chk(len(src) >= 1, f"  {name:12s} {s:#09x}..{e:#09x}  {note}")
-    return ok
+        c(len(src) >= 1, f"  {name:12s} {s:#09x}..{e:#09x}  {note}")
+
+    print("\n-- deviation from the known-booting donor dump --")
+    d = [i for i in range(len(img)) if img[i] != donor[i]]
+    ident = sum(1 for i in d if DFU_CONTAINER[0] <= i < DFU_CONTAINER[1])
+    other = len(d) - ident
+    c(ident == 527, f"{ident} differing bytes inside the DFU container (identity/CRC)")
+    if variant == "v2":
+        c(other == 0, f"{other} differing bytes anywhere else - donor config preserved exactly")
+    else:
+        c(other == 19269, f"{other} differing bytes in the PS log regions (original board's)")
+
+
+def verify_pslog(c: Check, img: bytes, bad: bytes, donor: bytes, variant: str) -> None:
+    print("\n-- runtime PS log --")
+    src = bad if variant == "v1" else donor
+    for nm, (s, e) in (("main", PSLOG), ("tail", PSLOG_TAIL)):
+        c(img[s:e] == src[s:e], f"PS log ({nm}) taken from the {'original' if src is bad else 'donor'} dump")
+    allc = walk_containers(img)
+    main = [ct for ct in allc if PSLOG[0] <= ct.offset < PSLOG[1]]
+    tail = [ct for ct in walk_containers(img) if PSLOG_TAIL[0] <= ct.offset < PSLOG_TAIL[1]]
+    c(all(16 <= ct.total_len <= 0x20000 for ct in main + tail),
+      f"{len(main)} PS-log + {len(tail)} tail containers all have plausible lengths")
+    if variant == "v1":
+        pair = {ct.offset: ct for ct in main if ct.offset in (0x242000, 0x244000)}
+        torn = len(pair) == 2 and pair[0x242000].total_len != pair[0x244000].total_len
+        print(f"  [note] mirrored pair 0x242000/0x244000 lengths "
+              f"{[pair[o].total_len for o in sorted(pair)]} -> "
+              f"{'INCONSISTENT (torn by the interrupted upgrade)' if torn else 'consistent'}")
+    else:
+        pair = [ct for ct in main if ct.offset in (0x242000, 0x244000)]
+        c(len(pair) == 2 and pair[0].total_len == pair[1].total_len,
+          f"mirrored pair 0x242000/0x244000 consistent ({[p.total_len for p in pair]})")
 
 
 # --------------------------------------------------------------------------
-def report(img: bytes) -> None:
-    print("\n== containers in the merged image ==")
-    for c in walk_containers(img):
-        print(f"  {c.offset:#08x} len={c.total_len:7d} seq={c.seq:3d} name={c.name!r}")
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("-o", "--out", default=DEFAULT_OUT)
+    ap.add_argument("--variant", choices=sorted(BUILDERS), default=None,
+                    help="build only one variant (default: both)")
     ap.add_argument("--bad", default=BAD)
     ap.add_argument("--donor", default=DONOR)
     args = ap.parse_args()
 
     bad, donor = load(args.bad), load(args.donor)
-    print(f"bad    : {args.bad}  sha256={hashlib.sha256(bad).hexdigest()}")
-    print(f"donor  : {args.donor}  sha256={hashlib.sha256(donor).hexdigest()}")
+    print(f"bad    : sha256={hashlib.sha256(bad).hexdigest()}")
+    print(f"donor  : sha256={hashlib.sha256(donor).hexdigest()}")
 
-    img = build(bad, donor)
-    print(f"merged : sha256={hashlib.sha256(img).hexdigest()}")
-
-    ok = verify(img, bad, donor)
-    report(img)
-
-    with open(args.out, "wb") as f:
-        f.write(img)
-    print(f"\nwrote {args.out} ({len(img)} bytes)")
-    print("ALL CHECKS PASSED" if ok else "*** VERIFICATION FAILED ***")
-    return 0 if ok else 1
+    variants = [args.variant] if args.variant else sorted(BUILDERS)
+    allok = True
+    for v in variants:
+        img = BUILDERS[v](bad, donor)
+        out = os.path.join(ROOT, OUTNAME[v])
+        print("\n" + "=" * 78)
+        print(f"variant {v}  ->  {OUTNAME[v]}")
+        print(f"sha256={hashlib.sha256(img).hexdigest()}")
+        print("=" * 78)
+        c = Check()
+        verify_common(c, img, bad, donor)
+        verify_pslog(c, img, bad, donor, v)
+        verify_provenance(c, img, bad, donor, v)
+        print("\n-- containers --")
+        for ct in walk_containers(img):
+            print(f"  {ct.offset:#08x} len={ct.total_len:7d} seq={ct.seq:3d} name={ct.name!r}")
+        with open(out, "wb") as f:
+            f.write(img)
+        print(f"\nwrote {out} ({len(img)} bytes)")
+        print(f"variant {v}: {c.n} checks, " + ("ALL PASSED" if c.ok else "*** FAILED ***"))
+        allok = allok and c.ok
+    return 0 if allok else 1
 
 
 if __name__ == "__main__":
