@@ -186,6 +186,22 @@ OUTNAME = {"v1": "耳机 合并可用.bin",
 
 # Variants that hardware testing has shown to be worse than doing nothing.  They
 # are still built, for reproducibility of the experiment, but never recommended.
+# NOTE (round 7): the premise of this whole merge has been overturned.  Timestamp
+# analysis of every container header field +0x0A..+0x0D shows ALL of the bad
+# board's containers were written within 1.8 s of a boot (max 1792 ms) while the
+# donor's include writes at 15.7 min / 4.9 h / 11.8 h / 91 h; its user-profile
+# slot 0x204000 was never written at all (donor: "Gino"); its ADSP slot A is an
+# older generation (no version.txt, no dsp6_anc, prompts 8-23 only).  Together
+# with the owner's statement that the original unit was never bound to an
+# account, the bad board was factory-state and never personalised - so the
+# earlier "the failed upgrade zeroed its personalisation" claim is wrong, there
+# was nothing to lose.  Consequently the 527-byte identity set that v2 preserves
+# buys only a serial number the cloud has no record of, and it is precisely what
+# breaks the app channel: with the donor image the app got as far as a cloud
+# ownership verdict ("unauthorised"), while v2 never gets a verdict at all.  The
+# only self-consistent, booting, app-reachable configuration is the donor image
+# itself.  v2 remains the best image that keeps the original serial; see
+# RECOVERY.md sections 9.3-9.6 for the two recommended paths.
 UNSAFE = {
     "v1": '循环重启（播 "welcome back" 后复位）',
     "v3": '循环重启（与 v1 相同，仅尾段不同 → 尾段 schema 不是病因）',
