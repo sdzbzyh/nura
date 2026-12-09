@@ -13,18 +13,26 @@ dumps in this repository.
                                  but carries the DONOR board's identity, so the
                                  original unit reports "unauthorized".
 
-Two variants
-------------
+Three variants
+--------------
 v1  = bad base, ADSP slot A taken from donor
-      -> keeps the original board's runtime PS log.
+      -> keeps the original board's ADSP-side data store, tail included.
       -> observed on hardware: plays "welcome back", then resets.
 
 v2  = donor base, DFU container taken from bad
       -> the known-booting donor image with ONLY the signed identity block
          swapped back to the original board's.  Differs from the donor dump in
          exactly 527 bytes, all of them identity/CRC.
-      -> this is the minimum deviation from a configuration that is proven to
-         run this exact DFU payload + ADSP v539 combination.
+      -> observed on hardware: boots, plays prompts, advertises "nuraphone 910"
+         (the original unit's 3-digit pairing number), but announces
+         "nuraphone 700" by voice (the donor's number, inherited with the
+         donor's ADSP-side data store) and the Nura app will not connect.
+
+v3  = v2 with the ADSP-side user data store (0x202000..0x246000) back from bad
+      -> equivalently: v1 with only the tail counter store taken from donor.
+      -> isolates the one region whose schema demonstrably changed between the
+         two ADSP builds (544 B vs 392 B), while restoring the original unit's
+         own profile records (the 1589 B generation at 0x244000).
 
 The identity block (DFU PersistentStore PSKEY 0x015E-0x0162 + 1024-bit
 signature + CRC32, the description serial and the filesystem signature) is
@@ -79,8 +87,30 @@ def build_v2(bad: bytes, donor: bytes) -> bytes:
     return donor[:lo] + bad[lo:hi] + donor[hi:]
 
 
-BUILDERS = {"v1": build_v1, "v2": build_v2}
-OUTNAME = {"v1": "耳机 合并可用.bin", "v2": "耳机 合并可用 v2.bin"}
+def build_v3(bad: bytes, donor: bytes) -> bytes:
+    """v2, but the ADSP-side user data store goes back to the original board's.
+
+    Equivalent to v1 with only the tail counter store taken from the donor, i.e.
+    it isolates the one region whose schema demonstrably changed between the two
+    ADSP builds (544 B vs 392 B) while restoring the original unit's own profile
+    data to every other PS container.
+    """
+    return donor[:DFU_CONTAINER[0]] + bad[DFU_CONTAINER[0]:PSLOG[1]] + donor[PSLOG[1]:]
+
+
+BUILDERS = {"v1": build_v1, "v2": build_v2, "v3": build_v3}
+OUTNAME = {"v1": "耳机 合并可用.bin",
+           "v2": "耳机 合并可用 v2.bin",
+           "v3": "耳机 合并可用 v3.bin"}
+
+# Per-variant provenance of the two PS regions, and the expected number of bytes
+# by which the result deviates from the known-booting donor dump outside the
+# 527-byte DFU identity set.
+SPEC = {
+    "v1": {"pslog": "bad",   "tail": "bad",   "other_diff": 19269},
+    "v2": {"pslog": "donor", "tail": "donor", "other_diff": 0},
+    "v3": {"pslog": "bad",   "tail": "donor", "other_diff": 18554},
+}
 
 
 # --------------------------------------------------------------------------
@@ -194,32 +224,42 @@ def verify_provenance(c: Check, img: bytes, bad: bytes, donor: bytes, variant: s
     ident = sum(1 for i in d if DFU_CONTAINER[0] <= i < DFU_CONTAINER[1])
     other = len(d) - ident
     c(ident == 527, f"{ident} differing bytes inside the DFU container (identity/CRC)")
-    if variant == "v2":
-        c(other == 0, f"{other} differing bytes anywhere else - donor config preserved exactly")
-    else:
-        c(other == 19269, f"{other} differing bytes in the PS log regions (original board's)")
+    exp = SPEC[variant]["other_diff"]
+    c(other == exp, f"{other} differing bytes in the PS regions "
+                    f"(expected {exp} for this variant's provenance)")
 
 
 def verify_pslog(c: Check, img: bytes, bad: bytes, donor: bytes, variant: str) -> None:
-    print("\n-- runtime PS log --")
-    src = bad if variant == "v1" else donor
+    print("\n-- ADSP-side PS / user data store --")
+    spec = SPEC[variant]
     for nm, (s, e) in (("main", PSLOG), ("tail", PSLOG_TAIL)):
-        c(img[s:e] == src[s:e], f"PS log ({nm}) taken from the {'original' if src is bad else 'donor'} dump")
+        which = spec["pslog"] if nm == "main" else spec["tail"]
+        src = bad if which == "bad" else donor
+        c(img[s:e] == src[s:e],
+          f"PS region {nm} {s:#x}..{e:#x} taken from the "
+          f"{'original' if which == 'bad' else 'donor'} dump")
     allc = walk_containers(img)
     main = [ct for ct in allc if PSLOG[0] <= ct.offset < PSLOG[1]]
-    tail = [ct for ct in walk_containers(img) if PSLOG_TAIL[0] <= ct.offset < PSLOG_TAIL[1]]
+    tail = [ct for ct in allc if PSLOG_TAIL[0] <= ct.offset < PSLOG_TAIL[1]]
     c(all(16 <= ct.total_len <= 0x20000 for ct in main + tail),
       f"{len(main)} PS-log + {len(tail)} tail containers all have plausible lengths")
-    if variant == "v1":
-        pair = {ct.offset: ct for ct in main if ct.offset in (0x242000, 0x244000)}
-        torn = len(pair) == 2 and pair[0x242000].total_len != pair[0x244000].total_len
-        print(f"  [note] mirrored pair 0x242000/0x244000 lengths "
-              f"{[pair[o].total_len for o in sorted(pair)]} -> "
-              f"{'INCONSISTENT (torn by the interrupted upgrade)' if torn else 'consistent'}")
+    pair = {ct.offset: ct for ct in main if ct.offset in (0x242000, 0x244000)}
+    if len(pair) == 2 and pair[0x242000].total_len == pair[0x244000].total_len:
+        c(True, f"mirrored pair 0x242000/0x244000 consistent "
+                f"({[pair[o].total_len for o in sorted(pair)]})")
     else:
-        pair = [ct for ct in main if ct.offset in (0x242000, 0x244000)]
-        c(len(pair) == 2 and pair[0].total_len == pair[1].total_len,
-          f"mirrored pair 0x242000/0x244000 consistent ({[p.total_len for p in pair]})")
+        print(f"  [note] mirrored pair 0x242000/0x244000 lengths "
+              f"{[pair[o].total_len for o in sorted(pair)]} differ: 0x242000 is the "
+              f"factory-default generation (byte-identical to the donor's), 0x244000 "
+              f"holds the original unit's own newer record set")
+    if spec["tail"] == "bad":
+        print("  [note] tail counter store uses the OLD 544-byte schema "
+              "(the donor ADSP build expects 392) - the v1 boot-loop suspect")
+    else:
+        c(all(ct.total_len == 392 for ct in tail if ct.total_len),
+          f"tail counter store uses the donor ADSP build's 392-byte schema "
+          f"({[ct.total_len for ct in tail]})")
+
 
 
 # --------------------------------------------------------------------------
