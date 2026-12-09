@@ -40,15 +40,41 @@ v3  = v2 with the ADSP-side user data store (0x202000..0x246000) back from bad
          unrecoverable and v2 is the ceiling for region-level merging.
 
 v4  = v2 with the donor board's previous owner's named profile removed
-      -> container 0x204000 ("Gino", 1670 B) is reset to the tombstone form the
-         donor firmware itself uses for four of its own deleted containers, so
-         the edit stays inside a state ADSP v539 is known to tolerate.  Differs
+      -> container 0x204000 ("Gino", 1670 B) reset to the tombstone form the
+         donor firmware itself uses for its own deleted containers.  Differs
          from v2 in 1365 bytes, all within that one 8 KiB slot.
-      -> the smallest remaining surgical option; low boot risk, and honest odds
-         of fixing the app handshake are also low, since a device serial search
-         proved no device ID exists anywhere in the ADSP-side data for the app
-         to mismatch on.  Its main value is removing a third party's personal
-         hearing profile from the merged image.
+      -> OBSOLETE / DO NOT FLASH.  Measured on hardware: fails EARLIER and
+         HARDER than v1 or v3 - no "welcome back" prompt at all, only the faint
+         click of the driver stage powering up.
+
+         Post-mortem.  The ADSP data region is written in REDUNDANT PAIRS: the
+         same logical entity keeps two copies and the live one may sit in either
+         slot.  Slot states measured across both dumps:
+
+             0x202000/0x20A000  "Generic"  donor: both LIVE seq=2, identical
+             0x204000/0x20C000  profile #1 donor: 0x204000 LIVE "Gino" seq=1,
+                                         0x20C000 TOMBSTONE
+                                bad:     0x204000 ERASED,
+                                         0x20C000 LIVE "Flat Filter" seq=1
+             0x22A000/0x230000  table     donor: 2464 B / 247 B(stale default)
+                                bad:     247 B / 247 B (both default)
+             0x242000/0x244000  records   donor: 401 / 401
+                                bad:     401(default) / 1589(updated)
+
+         So in the donor image the 0x20C000 tombstone means profile #1's live
+         copy had already migrated to 0x204000, leaving exactly ONE live copy.
+         Erasing it removed the entity outright while other containers still
+         reference "current profile = Gino" - a dangling reference, which is why
+         the failure precedes the prompt playback that v1/v3 still reached.
+
+         Also established: container header bytes +10..+13 are NOT a checksum
+         (five CRC32/sum variants over several payload ranges all fail to match)
+         but a write-time uptime stamp - factory defaults read 0x00000001 (1 ms)
+         and 0x00000700 (1792 ms), user data reads 0x000e5c84 (~15.7 min),
+         0x010d74ff (~4.9 h), 0x1386ab00 (~90.9 h).  Containers therefore carry
+         no self-integrity check, but the store does carry CROSS-container
+         references, so no single-container edit can be made safely without
+         fully reverse-engineering the store.  That closes the surgical route.
 
 The identity block (DFU PersistentStore PSKEY 0x015E-0x0162 + 1024-bit
 signature + CRC32, the description serial and the filesystem signature) is
@@ -139,6 +165,16 @@ OUTNAME = {"v1": "耳机 合并可用.bin",
            "v2": "耳机 合并可用 v2.bin",
            "v3": "耳机 合并可用 v3.bin",
            "v4": "耳机 合并可用 v4.bin"}
+
+# Variants that hardware testing has shown to be worse than doing nothing.  They
+# are still built, for reproducibility of the experiment, but never recommended.
+UNSAFE = {
+    "v1": '循环重启（播 "welcome back" 后复位）',
+    "v3": '循环重启（与 v1 相同，仅尾段不同 → 尾段 schema 不是病因）',
+    "v4": '比 v1/v3 更早失败：连 "welcome back" 都没有。抹掉 0x204000 使 '
+          '"当前档案=Gino" 的跨容器引用悬空（其搭档槽 0x20C000 在配件板镜像里'
+          '已是墓碑，活动副本只剩这一个）',
+}
 
 # Per-variant provenance of the two PS regions, and the expected number of bytes
 # by which the result deviates from the known-booting donor dump outside the
@@ -337,6 +373,10 @@ def main() -> int:
         out = os.path.join(ROOT, OUTNAME[v])
         print("\n" + "=" * 78)
         print(f"variant {v}  ->  {OUTNAME[v]}")
+        if v in UNSAFE:
+            print("!" * 78)
+            print(f"!!  DO NOT FLASH - measured on hardware: {UNSAFE[v]}")
+            print("!" * 78)
         print(f"sha256={hashlib.sha256(img).hexdigest()}")
         print("=" * 78)
         c = Check()
