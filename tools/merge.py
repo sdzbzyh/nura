@@ -13,8 +13,8 @@ dumps in this repository.
                                  but carries the DONOR board's identity, so the
                                  original unit reports "unauthorized".
 
-Three variants
---------------
+Four variants
+-------------
 v1  = bad base, ADSP slot A taken from donor
       -> keeps the original board's ADSP-side data store, tail included.
       -> observed on hardware: plays "welcome back", then resets.
@@ -30,9 +30,25 @@ v2  = donor base, DFU container taken from bad
 
 v3  = v2 with the ADSP-side user data store (0x202000..0x246000) back from bad
       -> equivalently: v1 with only the tail counter store taken from donor.
-      -> isolates the one region whose schema demonstrably changed between the
-         two ADSP builds (544 B vs 392 B), while restoring the original unit's
-         own profile records (the 1589 B generation at 0x244000).
+      -> observed on hardware: "welcome back" reset loop, same as v1.  Since v3
+         and v1 differ only in the 715-byte tail, the tail schema is NOT the
+         cause; the main data store is.  The original board's two sound-profile
+         containers are present with intact headers but their payloads were
+         ZEROED by the interrupted upgrade (13 and 17 non-zero bytes out of
+         1554, against 518 valid 24-bit coefficients in the donor's), and ADSP
+         v539 dies on them.  The original unit's personalised data is therefore
+         unrecoverable and v2 is the ceiling for region-level merging.
+
+v4  = v2 with the donor board's previous owner's named profile removed
+      -> container 0x204000 ("Gino", 1670 B) is reset to the tombstone form the
+         donor firmware itself uses for four of its own deleted containers, so
+         the edit stays inside a state ADSP v539 is known to tolerate.  Differs
+         from v2 in 1365 bytes, all within that one 8 KiB slot.
+      -> the smallest remaining surgical option; low boot risk, and honest odds
+         of fixing the app handshake are also low, since a device serial search
+         proved no device ID exists anywhere in the ADSP-side data for the app
+         to mismatch on.  Its main value is removing a third party's personal
+         hearing profile from the merged image.
 
 The identity block (DFU PersistentStore PSKEY 0x015E-0x0162 + 1024-bit
 signature + CRC32, the description serial and the filesystem signature) is
@@ -66,6 +82,12 @@ PS_BLOCK = (0x24D0, 0x2678)       # clear/keys + 5 records + 128B signature + cr
 FS_SIG = (0x2680, 0x2700)         # 128-byte signature guarding the DFU filesystem
 DFU_FS_BODY = (0x2704, 0x10B880)  # identical in both dumps
 DFU_CRC = 0x10B880
+# The form the donor firmware itself uses for a deleted container: magic, a zero
+# length, then 0xFF for the rest of the 8 KiB slot.  Four such slots already
+# exist in the donor dump (0x20C000, 0x212000, 0x236000, 0x3E4000), so this is
+# a state ADSP v539 is known to tolerate.
+TOMBSTONE = b"DATA" + b"\x00" * 4 + b"\xff" * (8192 - 8)
+GINO_SLOT = (0x204000, 0x206000)
 PSLOG = (0x202000, 0x246000)
 PSLOG_TAIL = (0x3E2000, 0x3FE000)
 SLOT_B = (0x314000, 0x3E2000)
@@ -98,10 +120,25 @@ def build_v3(bad: bytes, donor: bytes) -> bytes:
     return donor[:DFU_CONTAINER[0]] + bad[DFU_CONTAINER[0]:PSLOG[1]] + donor[PSLOG[1]:]
 
 
-BUILDERS = {"v1": build_v1, "v2": build_v2, "v3": build_v3}
+def build_v4(bad: bytes, donor: bytes) -> bytes:
+    """v2 with the donor board's previous owner's named profile removed.
+
+    The donor's ADSP data store carries a user-created sound profile named
+    "Gino" (container 0x204000, 1670 B).  It is the one piece of the donor's
+    state that is unambiguously a third party's personal data, so it is the
+    smallest meaningful surgical edit available on top of v2.  The slot is reset
+    to the same tombstone form the donor firmware already uses for four of its
+    own deleted containers, which keeps the edit inside a state v539 tolerates.
+    """
+    img = build_v2(bad, donor)
+    return img[:GINO_SLOT[0]] + TOMBSTONE + img[GINO_SLOT[1]:]
+
+
+BUILDERS = {"v1": build_v1, "v2": build_v2, "v3": build_v3, "v4": build_v4}
 OUTNAME = {"v1": "耳机 合并可用.bin",
            "v2": "耳机 合并可用 v2.bin",
-           "v3": "耳机 合并可用 v3.bin"}
+           "v3": "耳机 合并可用 v3.bin",
+           "v4": "耳机 合并可用 v4.bin"}
 
 # Per-variant provenance of the two PS regions, and the expected number of bytes
 # by which the result deviates from the known-booting donor dump outside the
@@ -110,6 +147,8 @@ SPEC = {
     "v1": {"pslog": "bad",   "tail": "bad",   "other_diff": 19269},
     "v2": {"pslog": "donor", "tail": "donor", "other_diff": 0},
     "v3": {"pslog": "bad",   "tail": "donor", "other_diff": 18554},
+    "v4": {"pslog": "donor", "tail": "donor", "other_diff": 1365,
+           "slot": GINO_SLOT},
 }
 
 
@@ -210,14 +249,21 @@ def verify_common(c: Check, img: bytes, bad: bytes, donor: bytes) -> None:
 
 def verify_provenance(c: Check, img: bytes, bad: bytes, donor: bytes, variant: str) -> None:
     print("\n-- region provenance --")
+    slot = SPEC[variant].get("slot")
     for name, s, e in REGIONS:
         src = []
         if img[s:e] == bad[s:e]:
             src.append("bad")
         if img[s:e] == donor[s:e]:
             src.append("donor")
-        note = "identical in both dumps" if len(src) == 2 else f"from {'+'.join(src)}"
-        c(len(src) >= 1, f"  {name:12s} {s:#09x}..{e:#09x}  {note}")
+        if src:
+            note = "identical in both dumps" if len(src) == 2 else f"from {'+'.join(src)}"
+            c(True, f"  {name:12s} {s:#09x}..{e:#09x}  {note}")
+        else:
+            c(bool(slot and s <= slot[0] < e),
+              f"  {name:12s} {s:#09x}..{e:#09x}  from donor, surgically edited at "
+              f"{slot[0]:#x}..{slot[1]:#x}" if slot else
+              f"  {name:12s} {s:#09x}..{e:#09x}  UNEXPECTED provenance")
 
     print("\n-- deviation from the known-booting donor dump --")
     d = [i for i in range(len(img)) if img[i] != donor[i]]
@@ -232,12 +278,21 @@ def verify_provenance(c: Check, img: bytes, bad: bytes, donor: bytes, variant: s
 def verify_pslog(c: Check, img: bytes, bad: bytes, donor: bytes, variant: str) -> None:
     print("\n-- ADSP-side PS / user data store --")
     spec = SPEC[variant]
+    slot = spec.get("slot")
     for nm, (s, e) in (("main", PSLOG), ("tail", PSLOG_TAIL)):
         which = spec["pslog"] if nm == "main" else spec["tail"]
         src = bad if which == "bad" else donor
-        c(img[s:e] == src[s:e],
-          f"PS region {nm} {s:#x}..{e:#x} taken from the "
-          f"{'original' if which == 'bad' else 'donor'} dump")
+        if slot and s <= slot[0] < e:
+            c(img[s:slot[0]] + img[slot[1]:e] == src[s:slot[0]] + src[slot[1]:e],
+              f"PS region {nm}: every byte outside {slot[0]:#x}..{slot[1]:#x} "
+              f"taken from the {'original' if which == 'bad' else 'donor'} dump")
+            c(img[slot[0]:slot[1]] == TOMBSTONE,
+              f"slot {slot[0]:#x}..{slot[1]:#x} reset to the tombstone form the "
+              f"donor firmware itself uses for deleted containers")
+        else:
+            c(img[s:e] == src[s:e],
+              f"PS region {nm} {s:#x}..{e:#x} taken from the "
+              f"{'original' if which == 'bad' else 'donor'} dump")
     allc = walk_containers(img)
     main = [ct for ct in allc if PSLOG[0] <= ct.offset < PSLOG[1]]
     tail = [ct for ct in allc if PSLOG_TAIL[0] <= ct.offset < PSLOG_TAIL[1]]
