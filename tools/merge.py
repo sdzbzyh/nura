@@ -47,9 +47,9 @@ v4  = v2 with the donor board's previous owner's named profile removed
          HARDER than v1 or v3 - no "welcome back" prompt at all, only the faint
          click of the driver stage powering up.
 
-         Post-mortem.  The ADSP data region is written in REDUNDANT PAIRS: the
-         same logical entity keeps two copies and the live one may sit in either
-         slot.  Slot states measured across both dumps:
+         Post-mortem, part 1 - what IS established.  The ADSP data region is
+         written in REDUNDANT PAIRS: the same logical entity keeps two copies
+         and the live one may sit in either slot.  Slot states measured:
 
              0x202000/0x20A000  "Generic"  donor: both LIVE seq=2, identical
              0x204000/0x20C000  profile #1 donor: 0x204000 LIVE "Gino" seq=1,
@@ -62,19 +62,37 @@ v4  = v2 with the donor board's previous owner's named profile removed
                                 bad:     401(default) / 1589(updated)
 
          So in the donor image the 0x20C000 tombstone means profile #1's live
-         copy had already migrated to 0x204000, leaving exactly ONE live copy.
-         Erasing it removed the entity outright while other containers still
-         reference "current profile = Gino" - a dangling reference, which is why
-         the failure precedes the prompt playback that v1/v3 still reached.
+         copy had already migrated to 0x204000, leaving exactly ONE live copy,
+         and erasing it removed that entity outright.
+
+         Post-mortem, part 2 - what was WITHDRAWN.  The mechanism originally
+         proposed here ("other containers still reference current profile =
+         Gino, so the reference dangles") is NOT supported by evidence and is
+         retracted:
+
+           (a) Searching all 4 MiB of both dumps for "Gino", "Generic" and
+               "Flat Filter" (ASCII and UTF-16BE) finds each name ONLY at its
+               own container header +0x10.  There is no name-based
+               cross-container reference anywhere in the image.
+           (b) The tombstone written here is BYTE-IDENTICAL to the three the
+               donor firmware generated itself (0x20C000, 0x236000, 0x3E4000),
+               and the 16 KiB variant at 0x212000 has the same header shape.
+               So the construction is not at fault either.
+
+         Therefore: v4 being unbootable is a measured fact, but its mechanism is
+         UNKNOWN.  The advice to stop doing local surgery still stands, on purely
+         empirical grounds - across four hardware tests every non-wholesale edit
+         of the ADSP data region failed (v1/v3 used containers whose payloads had
+         been zeroed, v4 tombstoned one container) and only the wholesale swap
+         succeeded (v2).
 
          Also established: container header bytes +10..+13 are NOT a checksum
          (five CRC32/sum variants over several payload ranges all fail to match)
          but a write-time uptime stamp - factory defaults read 0x00000001 (1 ms)
          and 0x00000700 (1792 ms), user data reads 0x000e5c84 (~15.7 min),
          0x010d74ff (~4.9 h), 0x1386ab00 (~90.9 h).  Containers therefore carry
-         no self-integrity check, but the store does carry CROSS-container
-         references, so no single-container edit can be made safely without
-         fully reverse-engineering the store.  That closes the surgical route.
+         no self-integrity check.  That closes the surgical route on empirical
+         grounds, not on an understood mechanism.
 
 The identity block (DFU PersistentStore PSKEY 0x015E-0x0162 + 1024-bit
 signature + CRC32, the description serial and the filesystem signature) is
@@ -171,9 +189,10 @@ OUTNAME = {"v1": "耳机 合并可用.bin",
 UNSAFE = {
     "v1": '循环重启（播 "welcome back" 后复位）',
     "v3": '循环重启（与 v1 相同，仅尾段不同 → 尾段 schema 不是病因）',
-    "v4": '比 v1/v3 更早失败：连 "welcome back" 都没有。抹掉 0x204000 使 '
-          '"当前档案=Gino" 的跨容器引用悬空（其搭档槽 0x20C000 在配件板镜像里'
-          '已是墓碑，活动副本只剩这一个）',
+    "v4": '比 v1/v3 更早失败：连 "welcome back" 都没有。只改了 0x204000 一个 '
+          '8KiB 槽（1365 字节）。机理未明——原提的"跨容器引用悬空"已被撤回'
+          '（全片搜索证明容器名只出现在各自的头部；墓碑与固件自己生成的逐字节'
+          '相同）。经验规律：局部改动一律失败，只有整体替换成功',
 }
 
 # Per-variant provenance of the two PS regions, and the expected number of bytes
