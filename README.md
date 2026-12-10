@@ -50,16 +50,57 @@ CSR/Qualcomm 蓝牙音频 SoC 的 SPI Flash 备份修复工程。
 - ~~v4 失败是跨容器引用悬空~~ —— 全片搜索证明容器名只出现在各自头部（§8.2）
 - ~~原机个性化数据被清零销毁~~ —— 从来就不存在（§9.1）
 - 不推荐 v5（配件板镜像 + 只改序列号）：四条否决理由见 §9.7
-- 完整分析、诊断推理、风险与试烧判别表：见 **[RECOVERY.md](RECOVERY.md)**
-- 重新生成并校验四版：`python3 tools/merge.py`
+- **新发现（§8.6）**：slot A 里的提示音 `8.prm`–`39.prm` 全部是完整的
+  **ADTS AAC-LC 单声道流**（原机 32 kHz / 配件板 16 kHz，时长 1.8–17.4 s），
+  可直接播放。打开 `extracted/prompts.html` 就能逐条试听、听出周期性 nag 是哪一条，
+  **不需要烧写、不需要拆机**
+- 完整分析、诊断推理、风险与试烧判别表：见 **[RECOVERY.md](RECOVERY.md)**；
+  全部测量的可复现输出见 **`analysis/report.txt`**
+
+## 仓库结构
+
+### 镜像（各 4 MiB）
 
 | 文件 | 说明 |
 |---|---|
-| `tools/csr_flash.py` | flash 目录表 / CSR DFU / PersistentStore / ADSP 文件系统解析库 |
-| `tools/merge.py` | 构建 v1–v4 + 全部完整性校验（`--variant v1\|v2\|v3\|v4`） |
-| `耳机 固件坏.bin` | 原始备份：原机（序列号 10008788，配对号 910），身份有效，ADSP 为旧一代出厂默认态、从未个性化 |
-| `耳机 未授权.bin` | 原始备份：配件板（序列号 10167741，语音报配对号 700），固件完好、身份与 ADSP 数据自洽 —— **路线 B 要烧的就是这一份** |
-| `耳机 合并可用.bin` | v1：原机 ADSP 数据 + 配件板 ADSP 固件 |
-| `耳机 合并可用 v2.bin` | v2：配件板整机配置 + 原机签名身份块（能开机） |
-| `耳机 合并可用 v3.bin` | v3：v2 + 原机 ADSP 用户数据区（实测循环重启，对照实验留档） |
-| `耳机 合并可用 v4.bin` | v4：**已实测失败，禁止烧写**（单槽墓碑实验留档，机理未明） |
+| `耳机 固件坏.bin` | 原始备份：原机（序列号 10008788 / 配对号 910），ADSP 为旧一代出厂默认态，从未个性化 |
+| `耳机 未授权.bin` | 原始备份：配件板（序列号 10167741 / 语音报 700），身份与 ADSP 数据自洽 —— **路线 B 要烧的就是这份** |
+| `耳机 合并可用 v2.bin` | **可用产物**：唯一能开机且保留原机身份的版本，已复烧实测能听音乐 |
+| `耳机 合并可用.bin` / `v3` / `v4` | v1 / v3 / v4：**均已实测失败，禁止烧写**，仅作对照实验留档 |
+
+### 工具
+
+| 文件 | 说明 |
+|---|---|
+| `tools/csr_flash.py` | 解析库：目录表 / CSR DFU / PersistentStore / 两套文件系统 / ADTS 帧链 |
+| `tools/merge.py` | 构建并校验 v1–v4；对失败版本打印 `DO NOT FLASH` |
+| `tools/extract.py` | 把两份镜像里所有可解析的文件系统落成真实文件 → `extracted/` |
+| `tools/analyze.py` | 复算 RECOVERY.md 引用的**全部**测量 → `analysis/`（输出确定性） |
+
+```sh
+python3 tools/merge.py               # 构建 + 校验四个版本
+python3 tools/extract.py --clean     # 重建 extracted/
+python3 tools/analyze.py             # 重建 analysis/
+```
+
+### 由两份镜像产生的文件
+
+| 路径 | 说明 |
+|---|---|
+| `analysis/report.txt` | 19 节完整测量报告，每节标注对应 § 号 |
+| `analysis/inventory.json` | 同批测量的机器可读版 |
+| `analysis/hashes.txt` | 六个镜像的 sha256 + md5 |
+| `extracted/prompts.html` | **48 条提示音的可点听索引** —— 用来听出周期性 nag 是哪一条，不需烧写 |
+| `extracted/dfu-fs/` | DFU 内嵌文件系统 15 个文件（`vm.app`、各 `.kap` 编解码器、`.wmfw` DSP 镜像、`.pf` 调音） |
+| `extracted/adsp-slot-a/` | 运行期 ADSP 文件系统：原机 35 / 配件板 69 个文件 |
+| `extracted/containers/` | 18 个 LIVE 容器载荷 + `INVENTORY.tsv`（32 槽 × 2 份的完整状态） |
+| `extracted/MANIFEST.tsv` | 每个提取文件的来源、flash 偏移、长度、sha256 |
+
+### 第三方
+
+| 路径 | 说明 |
+|---|---|
+| `third_party/csr-dfu-parser/` | <https://github.com/ramikg/csr-dfu-parser> @ `605ad24`，**Unlicense（公有领域）**；`VENDORED.md` 记录了用到与实测修正之处 |
+
+> `.gitignore` 只忽略 `__pycache__/`（Python 字节码，可重新生成）与 `.arena/`
+> （Arena 会话自身的临时目录，不参与持久化）。工作过程中产生的其它文件都已入库。

@@ -1,0 +1,472 @@
+
+==============================================================================
+1. 输入文件与哈希（RECOVERY.md §9.6 / §12）
+==============================================================================
+key    文件名                             大小  md5                               sha256
+bad    耳机 固件坏.bin                 4194304  8a2ebcecc5b4718694cd67d1e7b3dbdf  069a2be93324a7284efc6f6bf245d7c4b13c13cb245a2e861b3dd395bd9c8b37
+       └ 原机：序列号 10008788，配对号 910
+donor  耳机 未授权.bin                 4194304  8671cc7f0c9e733257fc457f5d69200b  90c2acc7f09e4457b9e688f536884802b8f2fad0fec5353c9bda77e4b94314ca
+       └ 配件板：序列号 10167741，语音报配对号 700
+v1     耳机 合并可用.bin                4194304  cfc876e2c0cc140e261e68e511c8ef35  c3322b0842a4d3566d7aab67ed1fabd7b7920e6db38e2ae285000591fcdda5c5
+       └ BAD ps-main + DONOR slot A + BAD tail
+v2     耳机 合并可用 v2.bin             4194304  1d74eb34b75de606d94b7ce3bd4239cf  6f92217116c9f07fae07942c0c59cf15cbae839cee4343001fb1d236e2c48fb6
+       └ DONOR 全片 + BAD 的 527 字节身份集 ← 可用产物
+v3     耳机 合并可用 v3.bin             4194304  2b639f8deff7fc1dd54cf12cca31a9e5  a30c9113396379535f9dc2157fad1b0cc8f4563eb96f743bfebbba63e053a81e
+       └ BAD ps-main + DONOR slot A + DONOR tail
+v4     耳机 合并可用 v4.bin             4194304  81d94df9745a8044a8405eff731ea37c  644ef63c4d4ead1cdcd5224ce79b5b5898edeb551da3ce0f0f797a75328396ad
+       └ v2 + 0x204000 单槽改墓碑
+
+==============================================================================
+2. Flash 目录表 @0x0000（大端；§1）
+==============================================================================
+magic=0x48b5f15f (期望 0x48B5F15F)  count=35  记录大小=16B  起始=0x10
+  #  word_addr  word_len type                    flash 范围       字节数
+  0     0x1000  0x100000    3  0x00002000..0x00202000   2097152
+  1   0x101000    0x1000    3  0x00202000..0x00204000      8192
+  2   0x102000    0x1000    3  0x00204000..0x00206000      8192
+  3   0x103000    0x1000    3  0x00206000..0x00208000      8192
+  4   0x104000    0x1000    3  0x00208000..0x0020a000      8192
+  5   0x105000    0x1000    3  0x0020a000..0x0020c000      8192
+  6   0x106000    0x1000    3  0x0020c000..0x0020e000      8192
+  7   0x107000    0x1000    3  0x0020e000..0x00210000      8192
+  8   0x108000    0x1000    3  0x00210000..0x00212000      8192
+  9   0x109000    0x2000    3  0x00212000..0x00216000     16384
+ 10   0x10b000    0x2000    3  0x00216000..0x0021a000     16384
+ 11   0x10d000    0x2000    3  0x0021a000..0x0021e000     16384
+ 12   0x10f000    0x2000    3  0x0021e000..0x00222000     16384
+ 13   0x111000    0x2000    3  0x00222000..0x00226000     16384
+ 14   0x113000    0x2000    3  0x00226000..0x0022a000     16384
+ 15   0x115000    0x3000    3  0x0022a000..0x00230000     24576
+ 16   0x118000    0x3000    3  0x00230000..0x00236000     24576
+ 17   0x11b000    0x1000    3  0x00236000..0x00238000      8192
+ 18   0x11c000    0x1000    3  0x00238000..0x0023a000      8192
+ 19   0x11d000    0x1000    3  0x0023a000..0x0023c000      8192
+ 20   0x11e000    0x1000    3  0x0023c000..0x0023e000      8192
+ 21   0x11f000    0x1000    3  0x0023e000..0x00240000      8192
+ 22   0x120000    0x1000    3  0x00240000..0x00242000      8192
+ 23   0x121000    0x1000    3  0x00242000..0x00244000      8192
+ 24   0x122000    0x1000    3  0x00244000..0x00246000      8192
+ 25   0x123000   0x67000    1  0x00246000..0x00314000    843776
+ 26   0x18a000   0x67000    1  0x00314000..0x003e2000    843776
+ 27   0x1f1000    0x1000    3  0x003e2000..0x003e4000      8192
+ 28   0x1f2000    0x1000    3  0x003e4000..0x003e6000      8192
+ 29   0x1f3000    0x2000    3  0x003e6000..0x003ea000     16384
+ 30   0x1f5000    0x2000    3  0x003ea000..0x003ee000     16384
+ 31   0x1f7000    0x2000    3  0x003ee000..0x003f2000     16384
+ 32   0x1f9000    0x2000    3  0x003f2000..0x003f6000     16384
+ 33   0x1fb000    0x2000    3  0x003f6000..0x003fa000     16384
+ 34   0x1fd000    0x2000    3  0x003fa000..0x003fe000     16384
+
+无缝校验：35 段，首段起点 0x2000，末段终点 0x3fe000，间隙 0 处 (完全无缝)
+两份备份的目录表是否逐字节相同：True
+type 1 = ADSP 槽（2 个 843776B），type 3 = DATA/PS 容器
+
+==============================================================================
+3. 区域图与四个版本的来源（§5 / §7）
+==============================================================================
+区域                                     范围  v1       v2       v3       v4      
+directory      0x00000000..0x00002000  相同       相同       相同       相同      
+dfu-image      0x00002000..0x00202000  BAD      BAD      BAD      BAD     
+ps-log         0x00202000..0x00246000  BAD      DONOR    BAD      DONOR*  
+adsp-slot-a    0x00246000..0x00314000  DONOR    DONOR    DONOR    DONOR   
+adsp-slot-b    0x00314000..0x003e2000  相同       相同       相同       相同      
+ps-log-tail    0x003e2000..0x003fe000  BAD      DONOR    DONOR    DONOR   
+spare          0x003fe000..0x00400000  相同       相同       相同       相同      
+
+构造公式：
+  v1 = bad[:0x246000] + donor[0x246000:0x314000] + bad[0x314000:]
+  v2 = donor[:0x2000] + bad[0x2000:0x202000] + donor[0x202000:]
+  v3 = donor[:0x2000] + bad[0x2000:0x246000] + donor[0x246000:]
+  v4 = v2[:0x204000] + b'DATA'+b'\0'*4+b'\xff'*8184 + v2[0x206000:]
+
+实测结果：
+  v1: 循环重启 (welcome back)
+  v2: 开机·能听音乐·App 连不上
+  v3: 循环重启 (welcome back)
+  v4: 更早失败·无语音
+  * v4 的 DONOR ps-main 中 0x204000..0x206000 一个槽被改成墓碑
+
+==============================================================================
+4. 4 KiB 块差异图：BAD vs DONOR（§1）
+==============================================================================
+总计 1024 块：相同 810，不同 214
+区域                 相同块     不同块
+directory            2       0
+dfu-image          510       2
+ps-log              56      12
+adsp-slot-a          8     198
+adsp-slot-b        206       0
+ps-log-tail         26       2
+spare                2       0
+
+逐字节不同的总字节数：725563
+
+==============================================================================
+5. DFU 容器与头部（§1 / §2）
+==============================================================================
+@0x2000 容器头：44 41 54 41 00 10 98 8c 43 53 52 2d 64 66 75 32
+  magic=b'DATA'  u32be len=0x10988c  @0x2008=b'CSR-dfu2'
+
+  BAD DFU 头（小端）：
+    description      = '606 for 10008788                                                '
+    version          = 3
+    file_length      = 1087612
+    header_length    = 1224
+    description @0x2020 = b'606 for 10008788                        '
+    DFU CRC32 @0x10b880 = 0x49fc477b  重算 = 0x49fc477b  ✅ 通过
+
+  DONOR DFU 头（小端）：
+    description      = '606 for 10167741                                                '
+    version          = 3
+    file_length      = 1087612
+    header_length    = 1224
+    description @0x2020 = b'606 for 10167741                        '
+    DFU CRC32 @0x10b880 = 0x21e0c442  重算 = 0x21e0c442  ✅ 通过
+
+  固件主体 0x2058..0x24D9 两份是否相同：True
+  FS 体   0x2704..0x10B87C 两份是否相同：True
+
+==============================================================================
+6. PersistentStore @0x24D0..0x2678（§2）
+==============================================================================
+
+  BAD: clear=0 keys=5 ['0x015e', '0x015f', '0x0160', '0x0161', '0x0162']
+    PSKEY 0x015e  action=2  len=64 B  head=ff 81 30 35 7c 4e 01 9d
+    PSKEY 0x015f  action=2  len=64 B  head=10 c3 1f f6 76 50 1e af
+    PSKEY 0x0160  action=2  len=2 B  head=d5 a6
+    PSKEY 0x0161  action=2  len=64 B  head=d1 37 83 05 2f 34 46 26
+    PSKEY 0x0162  action=2  len=64 B  head=a3 5e 18 ac 84 38 c4 21
+    128B 签名 @0x25F4 = 63 6f 27 2e dd 16 0c 52 f0 a2 08 ae fa 0d 5a b9…
+    PS CRC32 @0x2674 = 0x0f777e0e  重算 = 0x0f777e0e  ✅ 通过
+
+  DONOR: clear=0 keys=5 ['0x015e', '0x015f', '0x0160', '0x0161', '0x0162']
+    PSKEY 0x015e  action=2  len=64 B  head=77 89 20 8c 6a 9f eb d2
+    PSKEY 0x015f  action=2  len=64 B  head=57 45 e4 23 28 f6 cd 65
+    PSKEY 0x0160  action=2  len=2 B  head=5f 4f
+    PSKEY 0x0161  action=2  len=64 B  head=53 78 e3 42 fe 58 be c9
+    PSKEY 0x0162  action=2  len=64 B  head=93 1b d2 b3 27 d6 55 7d
+    128B 签名 @0x25F4 = 5a 70 37 71 9c a6 ad 42 16 a8 79 89 a8 bb bf ac…
+    PS CRC32 @0x2674 = 0x94668ffa  重算 = 0x94668ffa  ✅ 通过
+
+  全部为高熵密钥材料，无名称/序列号/型号数字。两份内容不同 → 属每设备唯一。
+
+==============================================================================
+7. 527 字节身份集：BAD vs DONOR 的全部差异 run（§2 / §5）
+==============================================================================
+                        范围    字节  归属
+  0x00002022..0x00002025     3  DFU 描述串里的序列号数字
+  0x00002026..0x00002028     2  DFU 描述串里的序列号数字
+  0x000024da..0x0000251a    64  PSKEY 0x015E
+  0x00002520..0x00002560    64  PSKEY 0x015F
+  0x00002566..0x00002568     2  PSKEY 0x0160
+  0x0000256e..0x000025ae    64  PSKEY 0x0161
+  0x000025b4..0x00002678   196  PSKEY 0x0162 + 128B 签名 + PS CRC32
+  0x00002680..0x00002700   128  DFU-FS 的 128B 签名
+  0x0010b880..0x0010b884     4  DFU 整容器 CRC32
+
+合计 9 个 run / 527 字节（RECOVERY.md 记为 527）
+⇒ 固件主体与 FS 体逐字节相同，全部差异都在这 527 字节里 = 主板绑定集
+
+==============================================================================
+8. DFU 内嵌文件系统 fsr_dfu1 @0x2678（§1）
+==============================================================================
+@0x2678 = b'fsr_dfu1cv\xb3\xe2\x00+o{' + 128B 签名 + u32 @0x2700=eb 83 30 8f
+@0x2704 = b'iFel' (挂载点)
+
+size_in_words=0x848be  nfiles=27  XOR16 自检=0 ✅ 为 0
+名字                                         目录  word_off        大小  两份相同
+/                                           是       0x2         9  (目录)
+aac_decoder/                                是       0xb         1  (目录)
+aptxhd_decoder/                             是       0xc         1  (目录)
+aptx_decoder/                               是       0xd         1  (目录)
+cl_adsp2/                                   是       0xe         3  (目录)
+mp3_decoder/                                是      0x18         1  (目录)
+sbc_decoder/                                是      0x19         1  (目录)
+two_mic_example_16k/                        是      0x1a         1  (目录)
+two_mic_example_cvsd/                       是      0x1b         1  (目录)
+vm.app                                          0x4ed8e    439882  ✅
+aac_decoder.kap                                 0x23726    112448  ✅
+aptxhd_decoder.kap                              0x19c64     79236  ✅
+aptx_decoder.kap                                0x10012     80036  ✅
+firmware/                                   是      0x11         3  (目录)
+routing/                                    是      0x14         2  (目录)
+tuning/                                     是      0x16         2  (目录)
+moon_dsp1_hearingtest.wmfw                      0x3eb16     58350  ✅
+moon_dsp4_hsdetect.wmfw                         0x45d0e     31513  ✅
+moon_dsp7_playback.wmfw                         0x49a9c     42467  ✅
+moon_factorytest_routing.pf                     0x3d006       603  ✅
+moon_headset_routing.pf                         0x3cc2e      1968  ✅
+moon_headset_anc_tuning.pf                      0x3e70a      2071  ✅
+moon_headset_soundclear_tuning.pf               0x3d134     11179  ✅
+mp3_decoder.kap                                 0x312c6     94926  ✅
+sbc_decoder.kap                                  0x648a     79630  ✅
+two_mic_example_16k.kap                          0x2dd2     28014  ✅
+two_mic_example_cvsd.kap                          0x27a     22190  ✅
+
+⇒ 27 条目全部逐字节相同；**零个音频文件**（提示音不在此，在 ADSP slot A）
+
+==============================================================================
+9. ADSP 运行期文件系统 slot A @0x246000（§3 / §9.1）
+==============================================================================
+
+  BAD: size_in_words=0x5a6e2 nfiles=40 footer_ok=True XOR16=0 ✅
+
+  DONOR: size_in_words=0x62c7c nfiles=74 footer_ok=True XOR16=0 ✅
+  DONOR version.txt = b'539\r\n1'   BAD 有该文件？False
+
+  仅在 DONOR 中存在的文件：24.idx, 24.prm, 25.idx, 25.prm, 26.idx, 26.prm, 27.idx, 27.prm, 28.idx, 28.prm, 29.idx, 29.prm, 30.idx, 30.prm, 31.idx, 31.prm, 32.idx, 32.prm, 33.idx, 33.prm, 34.idx, 34.prm, 35.idx, 35.prm, 36.idx, 36.prm, 37.idx, 37.prm, 38.idx, 38.prm, 39.idx, 39.prm, moon_dsp6_anc.wmfw, version.txt
+  仅在 BAD   中存在的文件：(无)
+
+  同名同长文件 40 个，内容逐字节相同者 = 0 个
+  ⇒ 两份 slot A 无任何共享内容，不能按文件粒度混用
+
+  9b. 提示音 .prm = ADTS AAC-LC 流（新发现，§8.7 据此更正）
+  文件         来源           大小    帧数   完整   恰好 profile      采样率   声道       时长
+  8.prm      BAD       28950   220 True False AAC-LC      32000    1    7.04s
+  9.prm      BAD       33520   222 True False AAC-LC      32000    1    7.10s
+  10.prm     BAD       32238   216 True False AAC-LC      32000    1    6.91s
+  11.prm     BAD        4816    57 True True AAC-LC      32000    1    1.82s
+  12.prm     BAD        4558    58 True True AAC-LC      32000    1    1.86s
+  13.prm     BAD        6304    69 True False AAC-LC      32000    1    2.21s
+  14.prm     BAD        6894    71 True True AAC-LC      32000    1    2.27s
+  15.prm     BAD        8492    88 True False AAC-LC      32000    1    2.82s
+  16.prm     BAD        6684    71 True False AAC-LC      32000    1    2.27s
+  17.prm     BAD       60602   394 True True AAC-LC      32000    1   12.61s
+  18.prm     BAD       30884   217 True False AAC-LC      32000    1    6.94s
+  19.prm     BAD       30648   217 True False AAC-LC      32000    1    6.94s
+  20.prm     BAD       83208   545 True True AAC-LC      32000    1   17.44s
+  21.prm     BAD       23406   167 True False AAC-LC      32000    1    5.34s
+  22.prm     BAD       11218    66 True False AAC-LC      32000    1    2.11s
+  23.prm     BAD       31006   213 True False AAC-LC      32000    1    6.82s
+  8.prm      DONOR     24702    93 True True AAC-LC      16000    1    5.95s
+  9.prm      DONOR     24606    95 True False AAC-LC      16000    1    6.08s
+  10.prm     DONOR     29458   105 True False AAC-LC      16000    1    6.72s
+  11.prm     DONOR      4972    29 True False AAC-LC      16000    1    1.86s
+  12.prm     DONOR      3918    30 True False AAC-LC      16000    1    1.92s
+  13.prm     DONOR      5784    35 True False AAC-LC      16000    1    2.24s
+  14.prm     DONOR      6626    36 True False AAC-LC      16000    1    2.30s
+  15.prm     DONOR      8056    44 True False AAC-LC      16000    1    2.82s
+  16.prm     DONOR      6600    36 True True AAC-LC      16000    1    2.30s
+  17.prm     DONOR     55622   187 True True AAC-LC      16000    1   11.97s
+  18.prm     DONOR     30794   112 True True AAC-LC      16000    1    7.17s
+  19.prm     DONOR     26566   101 True False AAC-LC      16000    1    6.46s
+  20.prm     DONOR     76144   263 True True AAC-LC      16000    1   16.83s
+  21.prm     DONOR     22728    84 True False AAC-LC      16000    1    5.38s
+  22.prm     DONOR     11444    52 True False AAC-LC      16000    1    3.33s
+  23.prm     DONOR     30482   107 True False AAC-LC      16000    1    6.85s
+  24.prm     DONOR      9398    44 True False AAC-LC      16000    1    2.82s
+  25.prm     DONOR      7312    37 True False AAC-LC      16000    1    2.37s
+  26.prm     DONOR      8104    39 True True AAC-LC      16000    1    2.50s
+  27.prm     DONOR      7266    37 True False AAC-LC      16000    1    2.37s
+  28.prm     DONOR      7610    39 True False AAC-LC      16000    1    2.50s
+  29.prm     DONOR      7240    38 True False AAC-LC      16000    1    2.43s
+  30.prm     DONOR      7950    39 True False AAC-LC      16000    1    2.50s
+  31.prm     DONOR      8032    40 True True AAC-LC      16000    1    2.56s
+  32.prm     DONOR      7202    38 True False AAC-LC      16000    1    2.43s
+  33.prm     DONOR      7586    39 True True AAC-LC      16000    1    2.50s
+  34.prm     DONOR      8898    43 True True AAC-LC      16000    1    2.75s
+  35.prm     DONOR     11440   110 True False AAC-LC      16000    1    7.04s
+  36.prm     DONOR      7148    70 True True AAC-LC      16000    1    4.48s
+  37.prm     DONOR     16312    64 True True AAC-LC      16000    1    4.10s
+  38.prm     DONOR      8866    46 True False AAC-LC      16000    1    2.94s
+  39.prm     DONOR      5672    34 True False AAC-LC      16000    1    2.18s
+
+  ⇒ 全部 .prm 都是完整 ADTS AAC-LC 单声道流，可直接用 VLC / ffplay 播放，
+     因此无需烧写即可听出哪一条是 nag。
+
+  9c. .idx 头（12B）
+  BAD: 8:0200 0000 0000 0071 1604 7d00  9:0200 0000 0000 0082 f004 7d00  10:0200 0200 0000 007d ee04 7d00  11:0200 0300 0000 0012 d004 7d00  12:0200 0400 0000 0011 ce04 7d00  13:0200 0500 0000 0018 a004 7d00 ...
+      末字段(u16be) 8.idx = 32000 → 32000 Hz
+  DONOR: 8:0200 0000 0000 0060 7e04 3e80  9:0200 0100 0000 0060 1e04 3e80  10:0200 0200 0000 0073 1204 3e80  11:0200 0300 0000 0013 6c04 3e80  12:0200 0400 0000 000f 4e04 3e80  13:0200 0500 0000 0016 9804 3e80 ...
+      末字段(u16be) 8.idx = 16000 → 16000 Hz
+
+==============================================================================
+10. ps-main / ps-tail 容器全清单（§7 / §9.1）
+==============================================================================
+共 32 个槽（ps-main 24 + ps-tail 8）
+
+      slot      大小 | BAD 状态        len seq        f0a        换算         非零 标识             | DONOR 同左
+  0x202000    8192 | LIVE         1570   0        0x0       0ms    30/1570  'Generic'      | LIVE         1570   2        0x1       1ms  1130/1570  'Generic'     
+  0x204000    8192 | ERASED     | LIVE         1670   1    0xe5c84   15.7min  1260/1670  'Gino'        
+  0x206000    8192 | ERASED     | ERASED    
+  0x208000    8192 | ERASED     | ERASED    
+  0x20a000    8192 | ERASED     | LIVE         1570   2        0x1       1ms  1130/1570  'Generic'     
+  0x20c000    8192 | LIVE         1570   1        0x0       0ms    30/1570  'Flat Filter'  | TOMBSTONE 
+  0x20e000    8192 | ERASED     | ERASED    
+  0x210000    8192 | ERASED     | ERASED    
+  0x212000   16384 | ERASED     | TOMBSTONE 
+  0x216000   16384 | ERASED     | ERASED    
+  0x21a000   16384 | ERASED     | ERASED    
+  0x21e000   16384 | ERASED     | LIVE         8966   0  0x10d74ff     4.91h  8896/8966  '@\x10\x02\x80\x01@"\x80£{ \x85-'
+  0x222000   16384 | ERASED     | ERASED    
+  0x226000   16384 | ERASED     | ERASED    
+  0x22a000   24576 | LIVE          247   0        0x0       0ms   247/247   '.\x00]\x00\x8c\x00»\x00ê\x01\x19\x01H' | LIVE         2464   0  0x288d600    11.81h  2019/2464  '.\x00]\x00\x8c\x00ê\x01H\x01¥\x02\x1b'
+  0x230000   24576 | LIVE          247   0        0x0       0ms   247/247   '.\x00]\x00\x8c\x00»\x00ê\x01\x19\x01H' | LIVE          247   0        0x0       0ms   247/247   '.\x00]\x00\x8c\x00»\x00ê\x01\x19\x01H'
+  0x236000    8192 | ERASED     | TOMBSTONE 
+  0x238000    8192 | ERASED     | ERASED    
+  0x23a000    8192 | ERASED     | ERASED    
+  0x23c000    8192 | ERASED     | LIVE          763   0 0x1386ab00    91.00h   670/763   "'3ã«]\x0759î\x07o\x05["
+  0x23e000    8192 | ERASED     | ERASED    
+  0x240000    8192 | ERASED     | ERASED    
+  0x242000    8192 | LIVE          401   0      0x700    1792ms   156/401   'C\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00' | LIVE          401   0      0x700    1792ms   156/401   'C\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+  0x244000    8192 | LIVE         1589   0      0x100     256ms   417/1589  'C\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00' | LIVE          401   0      0x700    1792ms   156/401   'C\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+  0x3e2000    8192 | LIVE          544   2        0x0       0ms    35/544   '\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x02' | LIVE          392   0   0x250000   40.4min    24/392   '\x00\x00\x00\x00\x00\x00\x00\x01'
+  0x3e4000    8192 | LIVE          544   3        0x0       0ms    35/544   '\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x03' | TOMBSTONE 
+  0x3e6000   16384 | ERASED     | ERASED    
+  0x3ea000   16384 | ERASED     | ERASED    
+  0x3ee000   16384 | ERASED     | ERASED    
+  0x3f2000   16384 | ERASED     | ERASED    
+  0x3f6000   16384 | ERASED     | ERASED    
+  0x3fa000   16384 | ERASED     | ERASED    
+
+  BAD field_0a 最大值 = 1792 (1792ms)   全部取值 = [0, 0, 0, 0, 0, 0, 256, 1792]
+
+  DONOR field_0a 最大值 = 327592704 (91.00h)   全部取值 = [0, 1, 1, 1792, 1792, 941188, 2424832, 17659135, 42522112, 327592704]
+
+  ⇒ BAD 的全部容器都写于某次开机后 1.8 秒内，无一产生于用户活动；
+    DONOR 有 15.7min / 4.9h / 11.8h / 91.0h 四个『使用中写入』时刻。
+    这是 §9.1『原机从未被个性化』的核心证据。
+
+==============================================================================
+11. field_0a (+0x0A..+0x0D) 不是校验和：5 种候选全部否证（§7）
+==============================================================================
+  在 18 个 LIVE 容器上测试：
+        slot       实测 f0a   crc32@0x10  ~crc32@0x10   crc32@0x0E        sum32     crc32头置零
+    0x202000          0x1   0xfe8863ae    0x1779c51   0xfa86f039      0x26efe   0x3a258071
+    0x204000      0xe5c84   0xca5fb0ec   0x35a04f13   0xc2fb2e48      0x30fa4   0x4d8e07cc
+    0x20a000          0x1   0xfe8863ae    0x1779c51   0xfa86f039      0x26efe   0x3a258071
+    0x21e000    0x10d74ff   0x89cb82c6   0x76347d39   0x90ddb48a      0xc5d77    0x1194230
+    0x22a000    0x288d600   0xd096cc23   0x2f6933dc   0xc2d03e2a      0x41b45   0xd6475f1b
+    0x230000          0x0   0x6b010347   0x94fefcb8   0x55ccb6aa       0x4221   0x782f125b
+    0x23c000   0x1386ab00   0xf588260e    0xa77d9f1   0x8c0b66c9      0x158dd   0x65175fc3
+    0x242000        0x700   0x7f87795b   0x807886a4   0x937afa4c       0x3e0a   0x73e33124
+    0x244000        0x700   0x7f87795b   0x807886a4   0x937afa4c       0x3e0a   0x73e33124
+    0x3e2000     0x250000    0xe150bce   0xf1eaf431   0xe6b23f11       0x17e8   0xecc1bb8e
+    0x202000          0x0   0x1bd0b7e4   0xe42f481b   0x98ccc826       0x1a60   0xdf7d543b
+    0x20c000          0x0   0x1bd0b7e4   0xe42f481b   0x98ccc826       0x1a60   0xdf7d543b
+
+  匹配总数 = 0 / 90  ⇒ 全部否证，该字段不是校验和。
+  其取值形态（出厂默认 0/1/256/1792，用户数据 15.7min~91h）指向写入时刻计数。
+
+==============================================================================
+12. 成对冗余结构（§7）
+==============================================================================
+  Generic 主档案      槽 0x202000 / 0x20a000
+      BAD  : LIVE 1570B seq=0 f0a=0ms               ERASED                                 载荷相同=False
+      DONOR: LIVE 1570B seq=2 f0a=1ms               LIVE 1570B seq=2 f0a=1ms               载荷相同=True
+  档案 #1            槽 0x204000 / 0x20c000
+      BAD  : ERASED                                 LIVE 1570B seq=1 f0a=0ms               载荷相同=False
+      DONOR: LIVE 1670B seq=1 f0a=15.7min           TOMBSTONE                              载荷相同=False
+  默认表              槽 0x22a000 / 0x230000
+      BAD  : LIVE 247B seq=0 f0a=0ms                LIVE 247B seq=0 f0a=0ms                载荷相同=True
+      DONOR: LIVE 2464B seq=0 f0a=11.81h            LIVE 247B seq=0 f0a=0ms                载荷相同=False
+  记录集              槽 0x242000 / 0x244000
+      BAD  : LIVE 401B seq=0 f0a=1792ms             LIVE 1589B seq=0 f0a=256ms             载荷相同=False
+      DONOR: LIVE 401B seq=0 f0a=1792ms             LIVE 401B seq=0 f0a=1792ms             载荷相同=True
+
+  ⇒ 同一逻辑实体保留两份副本，活动副本可在任一槽；BAD 与 DONOR 的活动槽不同。
+
+==============================================================================
+13. 序列号搜索：6 种编码，全片（§6）
+==============================================================================
+
+  序列号 10008788:
+    BAD   : ascii@0x2020
+    DONOR : 0 命中
+    v2    : ascii@0x2020
+
+  序列号 10167741:
+    BAD   : 0 命中
+    DONOR : ascii@0x2020
+    v2    : 0 命中
+
+  ⇒ 唯一命中是 0x2020 的 DFU 描述串；ADSP 侧完全不含设备编号。
+
+==============================================================================
+14. 名字串搜索：nuraphone / 700 / 910（§5）
+==============================================================================
+  b'nuraphone'           BAD   : 0 命中
+  b'nuraphone'           DONOR : 0 命中
+  b'n\x00u\x00r\x00a\x00p\x00h\x00' BAD   : 0x10694a, 0x10699a, 0x1069be
+  b'n\x00u\x00r\x00a\x00p\x00h\x00' DONOR : 0x10694a, 0x10699a, 0x1069be
+  b'\x00n\x00u\x00r\x00a\x00p\x00h' BAD   : 0x106949, 0x106999, 0x1069bd
+  b'\x00n\x00u\x00r\x00a\x00p\x00h' DONOR : 0x106949, 0x106999, 0x1069bd
+  700 ascii   : BAD+DONOR 命中 0 次
+  700 utf16le : BAD+DONOR 命中 0 次
+  700 u16be   : BAD+DONOR 命中 47 次（均为高熵巧合）
+  700 u32be   : BAD+DONOR 命中 1 次（均为高熵巧合）
+  910 ascii   : BAD+DONOR 命中 0 次
+  910 utf16le : BAD+DONOR 命中 0 次
+  910 u16be   : BAD+DONOR 命中 30 次（均为高熵巧合）
+  910 u32be   : BAD+DONOR 命中 0 次
+
+  ⇒ 语音报的号与蓝牙广播的号都不以文本形式存在于 flash，均为运行时合成。
+
+==============================================================================
+15. 容器名跨引用搜索：撤回『悬空引用』的证据（§8.2）
+==============================================================================
+  Gino        
+               BAD    ascii=[]  utf16be=[]
+               DONOR  ascii=['0x204010']  utf16be=[]
+  Generic     
+               BAD    ascii=['0x202010']  utf16be=[]
+               DONOR  ascii=['0x202010', '0x20a010']  utf16be=[]
+  Flat Filter 
+               BAD    ascii=['0x20c010']  utf16be=[]
+               DONOR  ascii=[]  utf16be=[]
+
+  ⇒ 每个名字只出现在它自己的容器头 +0x10，全片无第二处引用 → 不存在按名字的跨容器引用。
+
+==============================================================================
+16. vm.app 常量池里的 App 通道标识符（§8.3）
+==============================================================================
+  区域 0x2704..0x10B880（两份逐字节相同）内的 UTF-16LE 串，按关键字过滤：
+    0x00002856  'vm.app'
+    0x00106948  '^nuraphone'
+    0x0010695e  'nura'
+    0x00106992  'com.nuraphone.ios'
+    0x001069b6  'com.nuraphone.ios.eap'
+    0x00106a10  'AT+IPHONEACCEV=1,1,%d'
+    0x00106a3e  'AT+IPHONEACCEV=1,2,%d'
+    0x00106a6c  'AT+XAPL=6872-0000-0000,6'
+    0x0010819e  '#KFppppppp*ppppppppppppppp17pppppppppppppp<AppppppppppppppRppppppppppppppp`pppppppppppppppppppgpppppppppppppppppppppppppppg'
+    0x0010af50  'tInvalid partition table'
+    0x0010b704  'APPUHDR2'
+    0x0010b728  'APPUPFTR'
+
+  ⇒ 只有 iOS iAP2 External Accessory 相关串；无 Android 协议串、无 BLE/GATT/SPP/RFCOMM。
+     用户实测手机为 Android ⇒ 该机制不解释本案（§9.2）。
+
+==============================================================================
+17. 墓碑逐字节对比：撤回『构造错误』的可能（§8.2）
+==============================================================================
+  v4 的 0x204000..0x206000 == 标准 8KiB 墓碑？ True
+  DONOR 0x20c000 (8KiB) 是固件自生成墓碑？ True   与 v4 那个槽逐字节相同？ True
+  DONOR 0x236000 (8KiB) 是固件自生成墓碑？ True   与 v4 那个槽逐字节相同？ True
+  DONOR 0x3e4000 (8KiB) 是固件自生成墓碑？ True   与 v4 那个槽逐字节相同？ True
+  DONOR 0x212000 (16KiB) 是固件自生成墓碑？ True   与 v4 那个槽逐字节相同？ True
+
+  ⇒ 构造在格式上无可指摘；v4 不可开机的机理仍未明（§8.2）。
+
+==============================================================================
+18. 四个版本的差异计数与校验（§5 / §7）
+==============================================================================
+版本         ≠DONOR(身份集外)      期望      ≠BAD       ≠v1       ≠v2  sha256
+v1                19269   19269    705767         0     19269  c3322b0842a4d356…
+v2                    0       0    725036     19269         0  6f92217116c9f07f…
+v3                18554   18554    706482       715     18554  a30c911339637953…
+v4                 1365    1365    723673     17906      1365  644ef63c4d4ead1c…
+
+==============================================================================
+19. 全部镜像的四项校验和汇总
+==============================================================================
+镜像        DFU CRC32     PS CRC32  DFU-FS XOR16  slotA XOR16
+bad               ✅            ✅             ✅            ✅
+donor             ✅            ✅             ✅            ✅
+v1                ✅            ✅             ✅            ✅
+v2                ✅            ✅             ✅            ✅
+v3                ✅            ✅             ✅            ✅
+v4                ✅            ✅             ✅            ✅
+
+  ⇒ 六个镜像的四项校验全部通过。注意：这只验证结构完整性，
+     **不能**预测能否开机（v4 校验全过但实测不可开机）。

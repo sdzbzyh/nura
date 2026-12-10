@@ -1,0 +1,65 @@
+tag	slot	size	state	len	seq	ver	field_0a	nonzero	file	sha256
+原机-固件坏	0x202000	8192	LIVE	1570	0	1	00000000	30	extracted/containers/原机-固件坏/0x202000_Generic_1570B.bin	93c148d93ac91a11c741112d18bc32a84816e49bcbb299d3540f38e0bf0f57b4
+原机-固件坏	0x204000	8192	ERASED							
+原机-固件坏	0x206000	8192	ERASED							
+原机-固件坏	0x208000	8192	ERASED							
+原机-固件坏	0x20a000	8192	ERASED							
+原机-固件坏	0x20c000	8192	LIVE	1570	1	1	00000000	30	extracted/containers/原机-固件坏/0x20c000_Flat Filter_1570B.bin	93c148d93ac91a11c741112d18bc32a84816e49bcbb299d3540f38e0bf0f57b4
+原机-固件坏	0x20e000	8192	ERASED							
+原机-固件坏	0x210000	8192	ERASED							
+原机-固件坏	0x212000	16384	ERASED							
+原机-固件坏	0x216000	16384	ERASED							
+原机-固件坏	0x21a000	16384	ERASED							
+原机-固件坏	0x21e000	16384	ERASED							
+原机-固件坏	0x222000	16384	ERASED							
+原机-固件坏	0x226000	16384	ERASED							
+原机-固件坏	0x22a000	24576	LIVE	247	0	1	00000000	247	extracted/containers/原机-固件坏/0x22a000_.êHw_247B.bin	764df3cae768aa546d3515904e81bf43ebc020b8be26706e6da78c52b2d48088
+原机-固件坏	0x230000	24576	LIVE	247	0	1	00000000	247	extracted/containers/原机-固件坏/0x230000_.êHw_247B.bin	764df3cae768aa546d3515904e81bf43ebc020b8be26706e6da78c52b2d48088
+原机-固件坏	0x236000	8192	ERASED							
+原机-固件坏	0x238000	8192	ERASED							
+原机-固件坏	0x23a000	8192	ERASED							
+原机-固件坏	0x23c000	8192	ERASED							
+原机-固件坏	0x23e000	8192	ERASED							
+原机-固件坏	0x240000	8192	ERASED							
+原机-固件坏	0x242000	8192	LIVE	401	0	1	00000700	156	extracted/containers/原机-固件坏/0x242000_C_401B.bin	0838cfc97384c1a3496a0926ded467892a4b83350bacda06c7412451f9a4ae31
+原机-固件坏	0x244000	8192	LIVE	1589	0	1	00000100	417	extracted/containers/原机-固件坏/0x244000_C_1589B.bin	312654a8f0866e49d1c4001d186210b3c6ca4728ff4055ff249bde8e8ba53571
+原机-固件坏	0x3e2000	8192	LIVE	544	2	0	00000000	35	extracted/containers/原机-固件坏/0x3e2000_unnamed_544B.bin	f5c5db3591b33150be8b47d21f45491073e39dd279eca9c6ae93791ca4914c5d
+原机-固件坏	0x3e4000	8192	LIVE	544	3	0	00000000	35	extracted/containers/原机-固件坏/0x3e4000_unnamed_544B.bin	56ca416a19acb9d772f31dab4d35b4a94a642be6d904193dafa0e4973cd6fe26
+原机-固件坏	0x3e6000	16384	ERASED							
+原机-固件坏	0x3ea000	16384	ERASED							
+原机-固件坏	0x3ee000	16384	ERASED							
+原机-固件坏	0x3f2000	16384	ERASED							
+原机-固件坏	0x3f6000	16384	ERASED							
+原机-固件坏	0x3fa000	16384	ERASED							
+配件板-未授权	0x202000	8192	LIVE	1570	2	1	00000001	1130	extracted/containers/配件板-未授权/0x202000_Generic_1570B.bin	05a3edb2d78137e866ace4353ad55ae466ea795e6324ae1d9527174b980dbf39
+配件板-未授权	0x204000	8192	LIVE	1670	1	1	000e5c84	1260	extracted/containers/配件板-未授权/0x204000_Gino_1670B.bin	ac54effd43e6426f4ba4452854703aa7dbaba00bc7d8569eaf59bdbee2fe4ce3
+配件板-未授权	0x206000	8192	ERASED							
+配件板-未授权	0x208000	8192	ERASED							
+配件板-未授权	0x20a000	8192	LIVE	1570	2	1	00000001	1130	extracted/containers/配件板-未授权/0x20a000_Generic_1570B.bin	05a3edb2d78137e866ace4353ad55ae466ea795e6324ae1d9527174b980dbf39
+配件板-未授权	0x20c000	8192	TOMBSTONE							
+配件板-未授权	0x20e000	8192	ERASED							
+配件板-未授权	0x210000	8192	ERASED							
+配件板-未授权	0x212000	16384	TOMBSTONE							
+配件板-未授权	0x216000	16384	ERASED							
+配件板-未授权	0x21a000	16384	ERASED							
+配件板-未授权	0x21e000	16384	LIVE	8966	0	1	010d74ff	8896	extracted/containers/配件板-未授权/0x21e000_----_8966B.bin	f111804bb8de43db8c0ba703cda56a6bcf19499dd66d34c80992e6323bcb2e2d
+配件板-未授权	0x222000	16384	ERASED							
+配件板-未授权	0x226000	16384	ERASED							
+配件板-未授权	0x22a000	24576	LIVE	2464	0	1	0288d600	2019	extracted/containers/配件板-未授权/0x22a000_.êHx_2464B.bin	d1a681a578042b5f22ac1ecdfdf184231a576fa33e51b9488b27533bc6af8337
+配件板-未授权	0x230000	24576	LIVE	247	0	1	00000000	247	extracted/containers/配件板-未授权/0x230000_.êHw_247B.bin	764df3cae768aa546d3515904e81bf43ebc020b8be26706e6da78c52b2d48088
+配件板-未授权	0x236000	8192	TOMBSTONE							
+配件板-未授权	0x238000	8192	ERASED							
+配件板-未授权	0x23a000	8192	ERASED							
+配件板-未授权	0x23c000	8192	LIVE	763	0	1	1386ab00	670	extracted/containers/配件板-未授权/0x23c000_3ã59îoó8_763B.bin	6c065c09d41018f43952950f4789de6d0b40195811bfbf52476196928f5dc6b9
+配件板-未授权	0x23e000	8192	ERASED							
+配件板-未授权	0x240000	8192	ERASED							
+配件板-未授权	0x242000	8192	LIVE	401	0	1	00000700	156	extracted/containers/配件板-未授权/0x242000_C_401B.bin	0838cfc97384c1a3496a0926ded467892a4b83350bacda06c7412451f9a4ae31
+配件板-未授权	0x244000	8192	LIVE	401	0	1	00000700	156	extracted/containers/配件板-未授权/0x244000_C_401B.bin	0838cfc97384c1a3496a0926ded467892a4b83350bacda06c7412451f9a4ae31
+配件板-未授权	0x3e2000	8192	LIVE	392	0	0	00250000	24	extracted/containers/配件板-未授权/0x3e2000_unnamed_392B.bin	f55e55523bcb851ef91f438df001e995662651fba86b4269bda4def7f94f0468
+配件板-未授权	0x3e4000	8192	TOMBSTONE							
+配件板-未授权	0x3e6000	16384	ERASED							
+配件板-未授权	0x3ea000	16384	ERASED							
+配件板-未授权	0x3ee000	16384	ERASED							
+配件板-未授权	0x3f2000	16384	ERASED							
+配件板-未授权	0x3f6000	16384	ERASED							
+配件板-未授权	0x3fa000	16384	ERASED							

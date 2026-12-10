@@ -474,3 +474,43 @@ REGIONS = [
     ("ps-log-tail",        0x3E2000, 0x3FE000),
     ("spare",              0x3FE000, 0x400000),
 ]
+
+# --------------------------------------------------------------------------
+# ADTS / AAC-LC —— ADSP slot A 里的 .prm 提示音就是这个格式
+# --------------------------------------------------------------------------
+AAC_SAMPLE_RATES = {0: 96000, 1: 88200, 2: 64000, 3: 48000, 4: 44100, 5: 32000,
+                    6: 24000, 7: 22050, 8: 16000, 9: 12000, 10: 11025, 11: 8000,
+                    12: 7350}
+AAC_PROFILES = ("Main", "LC", "SSR", "LTP")
+
+
+def adts_scan(data: bytes):
+    """解析 ADTS 帧链。返回 (frames, chain_valid, consumed_exactly)。
+
+    frames 每项: dict(off, len, profile, sr_idx, ch)
+    chain_valid       —— 从 0 到中断处每一帧都合法
+    consumed_exactly  —— 帧链恰好在文件末尾结束（无尾部残留）
+    """
+    i, frames, ok = 0, [], True
+    while i + 7 <= len(data):
+        if data[i] != 0xFF or (data[i + 1] & 0xF0) != 0xF0:
+            ok = False
+            break
+        fl = ((data[i + 3] & 0x03) << 11) | (data[i + 4] << 3) | ((data[i + 5] & 0xE0) >> 5)
+        if fl < 7 or i + fl > len(data):
+            ok = False
+            break
+        frames.append(dict(off=i, len=fl,
+                           profile=(data[i + 2] >> 6) & 3,
+                           sr_idx=(data[i + 2] >> 2) & 0xF,
+                           ch=((data[i + 2] & 1) << 2) | (data[i + 3] >> 6)))
+        i += fl
+    return frames, ok, i == len(data)
+
+
+def adts_duration(frames) -> float:
+    """AAC-LC 每帧 1024 个采样。"""
+    if not frames:
+        return 0.0
+    sr = AAC_SAMPLE_RATES.get(frames[0]["sr_idx"], 0)
+    return len(frames) * 1024 / sr if sr else 0.0
