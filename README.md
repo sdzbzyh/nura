@@ -76,11 +76,13 @@ CSR/Qualcomm 蓝牙音频 SoC 的 SPI Flash 备份修复工程。
 | `tools/merge.py` | 构建并校验 v1–v4；对失败版本打印 `DO NOT FLASH` |
 | `tools/extract.py` | 把两份镜像里所有可解析的文件系统落成真实文件 → `extracted/` |
 | `tools/analyze.py` | 复算 RECOVERY.md 引用的**全部**测量 → `analysis/`（输出确定性） |
+| `tools/serve.py` | 静态伺服仓库，把 `.prm` 映射为 `audio/aac`，让 `prompts.html` 能真的播放 |
 
 ```sh
 python3 tools/merge.py               # 构建 + 校验四个版本
 python3 tools/extract.py --clean     # 重建 extracted/
 python3 tools/analyze.py             # 重建 analysis/
+python3 tools/serve.py --port 8000   # 打开 /extracted/prompts.html 逐条试听提示音
 ```
 
 ### 由两份镜像产生的文件

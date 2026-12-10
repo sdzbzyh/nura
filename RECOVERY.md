@@ -702,6 +702,13 @@ ffmpeg -i 24.prm -ar 16000 -ac 1 24.wav        # 转 WAV
 
 或者直接打开 **`extracted/prompts.html`** —— 48 条提示音的可点听索引页
 （Chrome / Edge / Safari 能内联播放 ADTS；Firefox 可能不支持，需用上面的命令）。
+这个页面需要经过 HTTP 伺服才能播放：浏览器不认识 `.prm` 扩展名，会当成
+`application/octet-stream` 拒绝放进 `<audio>`。用 `tools/serve.py` 起一个静态服务器，
+它把 `.prm` 正确映射为 `audio/aac`：
+
+```sh
+python3 tools/serve.py --port 8000     # 然后打开 /extracted/prompts.html
+```
 
 **而且完全不需要烧写、不需要拆机。** 配件板比原机多出 `24`–`39` 共 16 条，
 nag 必然在这 16 条里（原机根本没有这些文件，而 nag 在 v2 下能播出来说明
@@ -978,6 +985,7 @@ v2 的阻碍是**固件内部的身份不一致**，而 §9.1–§9.4 已经证�
 | `tools/merge.py` | 构建 v1–v4 并执行全部校验（`--variant v1\|v2\|v3\|v4`）；对已实测失败的版本打印 `DO NOT FLASH` 警告 |
 | `tools/extract.py` | 把两份镜像里所有可解析的文件系统落成真实文件 → `extracted/`（`--clean` 重建） |
 | `tools/analyze.py` | 复算本文档引用的**全部**测量 → `analysis/`（输出确定性，可 `git diff` 复查） |
+| `tools/serve.py` | 静态伺服仓库根目录，把 `.prm` 映射为 `audio/aac`，好让 `extracted/prompts.html` 能真的播放 |
 
 ### 由两份镜像产生的文件
 
